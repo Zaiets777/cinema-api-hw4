@@ -1,0 +1,510 @@
+@baseUrl = http://localhost:3000
+@nonExistentId = 00000000-0000-4000-8000-000000000000
+@adminEmail = admin@cinema.local
+@adminPassword = AdminPassword123
+@user1Email = user1@cinema.local
+@user1Password = UserPass123
+@user2Email = user2@cinema.local
+@user2Password = UserPass123
+
+### ==========================================
+### 1. AUTH (Реєстрація, вхід, ротація, профіль)
+### ==========================================
+
+### Реєстрація user1 (передана роль admin ігнорується -> завжди user) (201)
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "email": "{{user1Email}}",
+  "password": "{{user1Password}}",
+  "role": "admin"
+}
+
+### Реєстрація user2 (201)
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "email": "{{user2Email}}",
+  "password": "{{user2Password}}"
+}
+
+### Помилка 409: повторна реєстрація на ту саму пошту
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "email": "{{user1Email}}",
+  "password": "{{user1Password}}"
+}
+
+### Помилка 400: некоректна пошта та короткий пароль (< 8 символів)
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "email": "not-an-email",
+  "password": "123"
+}
+
+### Вхід адміністратора (створеного через npm run seed) (200)
+# @name loginAdmin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{adminEmail}}",
+  "password": "{{adminPassword}}"
+}
+
+###
+@adminToken = {{loginAdmin.response.body.accessToken}}
+@adminRefresh = {{loginAdmin.response.body.refreshToken}}
+
+### Вхід user1 (200)
+# @name loginUser1
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{user1Email}}",
+  "password": "{{user1Password}}"
+}
+
+###
+@user1Token = {{loginUser1.response.body.accessToken}}
+@user1Refresh = {{loginUser1.response.body.refreshToken}}
+
+### Вхід user2 (200)
+# @name loginUser2
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{user2Email}}",
+  "password": "{{user2Password}}"
+}
+
+###
+@user2Token = {{loginUser2.response.body.accessToken}}
+@user2Refresh = {{loginUser2.response.body.refreshToken}}
+
+### Помилка 401: неправильна пошта (нерозрізненне повідомлення)
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "unknown@cinema.local",
+  "password": "{{user1Password}}"
+}
+
+### Помилка 401: неправильний пароль (те саме повідомлення)
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{user1Email}}",
+  "password": "WrongPassword999"
+}
+
+### Профіль поточного користувача (200)
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{user1Token}}
+
+### Помилка 401: /auth/me без токена
+GET {{baseUrl}}/auth/me
+
+### Помилка 401: /auth/me з недійсним токеном
+GET {{baseUrl}}/auth/me
+Authorization: Bearer invalid.jwt.token
+
+### Ротація refresh-токена для user1 (200)
+# @name refreshUser1
+POST {{baseUrl}}/auth/refresh
+Content-Type: application/json
+
+{
+  "refreshToken": "{{user1Refresh}}"
+}
+
+###
+@user1TokenNew = {{refreshUser1.response.body.accessToken}}
+@user1RefreshNew = {{refreshUser1.response.body.refreshToken}}
+
+### Помилка 401: повторне використання старого refresh-токена
+POST {{baseUrl}}/auth/refresh
+Content-Type: application/json
+
+{
+  "refreshToken": "{{user1Refresh}}"
+}
+
+### Помилка 401: неіснуючий refresh-токен
+POST {{baseUrl}}/auth/refresh
+Content-Type: application/json
+
+{
+  "refreshToken": "000000000000000000000000000000000000000000000000"
+}
+
+### ==========================================
+### 2. FILMS (Публічні GET, адмінські POST/PATCH/DELETE)
+### ==========================================
+
+### Помилка 401: створення фільму без токена
+POST {{baseUrl}}/films
+Content-Type: application/json
+
+{
+  "title": "Без токена",
+  "durationMinutes": 120,
+  "releaseYear": 2024
+}
+
+### Помилка 403: створення фільму звичайним користувачем
+POST {{baseUrl}}/films
+Authorization: Bearer {{user1TokenNew}}
+Content-Type: application/json
+
+{
+  "title": "Від юзера",
+  "durationMinutes": 120,
+  "releaseYear": 2024
+}
+
+### Створити фільм як адмін (201)
+# @name createFilm
+POST {{baseUrl}}/films
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "title": "Початок",
+  "durationMinutes": 148,
+  "releaseYear": 2010
+}
+
+###
+@filmId = {{createFilm.response.body.id}}
+
+### Створити тимчасовий фільм для видалення (201)
+# @name createFilmToDelete
+POST {{baseUrl}}/films
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "title": "Тимчасовий фільм",
+  "durationMinutes": 90,
+  "releaseYear": 2020
+}
+
+###
+@filmToDeleteId = {{createFilmToDelete.response.body.id}}
+
+### Помилка 400: невалідні дані фільму
+POST {{baseUrl}}/films
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "title": "",
+  "durationMinutes": -10,
+  "releaseYear": "not-a-year"
+}
+
+### Отримати всі фільми без токена (200)
+GET {{baseUrl}}/films
+
+### Отримати фільм за ID без токена (200)
+GET {{baseUrl}}/films/{{filmId}}
+
+### Помилка 404: фільм не знайдено
+GET {{baseUrl}}/films/{{nonExistentId}}
+
+### Помилка 403: оновлення фільму звичайним користувачем
+PATCH {{baseUrl}}/films/{{filmId}}
+Authorization: Bearer {{user1TokenNew}}
+Content-Type: application/json
+
+{
+  "title": "Спроба юзера"
+}
+
+### Оновити фільм як адмін (200)
+PATCH {{baseUrl}}/films/{{filmId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "title": "Початок (Inception)"
+}
+
+### Помилка 403: видалення фільму звичайним користувачем
+DELETE {{baseUrl}}/films/{{filmToDeleteId}}
+Authorization: Bearer {{user1TokenNew}}
+
+### Видалити фільм без сеансів як адмін (204)
+DELETE {{baseUrl}}/films/{{filmToDeleteId}}
+Authorization: Bearer {{adminToken}}
+
+### ==========================================
+### 3. HALLS (Публічні GET, адмінські POST/DELETE)
+### ==========================================
+
+### Помилка 403: створення залу звичайним користувачем
+POST {{baseUrl}}/halls
+Authorization: Bearer {{user1TokenNew}}
+Content-Type: application/json
+
+{
+  "name": "Зал юзера",
+  "rows": 4,
+  "seatsPerRow": 5
+}
+
+### Створити зал як адмін (201)
+# @name createHall
+POST {{baseUrl}}/halls
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "Зал 3 (Dolby Atmos)",
+  "rows": 5,
+  "seatsPerRow": 6
+}
+
+###
+@hallId = {{createHall.response.body.id}}
+
+### Створити тимчасовий зал для видалення (201)
+# @name createHallToDelete
+POST {{baseUrl}}/halls
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "Тимчасовий зал",
+  "rows": 3,
+  "seatsPerRow": 4
+}
+
+###
+@hallToDeleteId = {{createHallToDelete.response.body.id}}
+
+### Помилка 409: дублікат назви залу
+POST {{baseUrl}}/halls
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "Зал 3 (Dolby Atmos)",
+  "rows": 5,
+  "seatsPerRow": 6
+}
+
+### Отримати всі зали без токена (200)
+GET {{baseUrl}}/halls
+
+### Отримати зал за ID без токена (200)
+GET {{baseUrl}}/halls/{{hallId}}
+
+### Видалити зал без сеансів як адмін (204)
+DELETE {{baseUrl}}/halls/{{hallToDeleteId}}
+Authorization: Bearer {{adminToken}}
+
+### ==========================================
+### 4. SHOWINGS (Публічні GET, адмінський POST)
+### ==========================================
+
+### Помилка 403: створення сеансу звичайним користувачем
+POST {{baseUrl}}/showings
+Authorization: Bearer {{user1TokenNew}}
+Content-Type: application/json
+
+{
+  "filmId": "{{filmId}}",
+  "hallId": "{{hallId}}",
+  "startsAt": "2027-02-20T18:30:00.000Z",
+  "price": 15000
+}
+
+### Створити сеанс як адмін (201)
+# @name createShowing
+POST {{baseUrl}}/showings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "filmId": "{{filmId}}",
+  "hallId": "{{hallId}}",
+  "startsAt": "2027-02-20T18:30:00.000Z",
+  "price": 15000
+}
+
+###
+@showingId = {{createShowing.response.body.id}}
+
+### Помилка 409: видалення фільму, на який є сеанс
+DELETE {{baseUrl}}/films/{{filmId}}
+Authorization: Bearer {{adminToken}}
+
+### Помилка 409: видалення залу, на який є сеанс
+DELETE {{baseUrl}}/halls/{{hallId}}
+Authorization: Bearer {{adminToken}}
+
+### Отримати сеанси без токена з фільтрами та пагінацією (200)
+GET {{baseUrl}}/showings?filmId={{filmId}}&date=2027-02-20&page=1&limit=10&sort=asc
+
+### Отримати сеанс за ID без токена (200)
+GET {{baseUrl}}/showings/{{showingId}}
+
+### Отримати карту місць сеансу без токена (200)
+GET {{baseUrl}}/showings/{{showingId}}/seats
+
+### ==========================================
+### 5. BOOKINGS (Власник, адмін, 401/403/404/409)
+### ==========================================
+
+### Помилка 401: бронювання без токена
+POST {{baseUrl}}/showings/{{showingId}}/bookings
+Content-Type: application/json
+
+{
+  "seats": [
+    { "row": 1, "seat": 1 }
+  ]
+}
+
+### Створити бронювання від user1 (201)
+# @name createBookingUser1
+POST {{baseUrl}}/showings/{{showingId}}/bookings
+Authorization: Bearer {{user1TokenNew}}
+Content-Type: application/json
+
+{
+  "seats": [
+    { "row": 1, "seat": 1 },
+    { "row": 1, "seat": 2 }
+  ]
+}
+
+###
+@bookingUser1Id = {{createBookingUser1.response.body.id}}
+
+### Створити бронювання від user2 (201)
+# @name createBookingUser2
+POST {{baseUrl}}/showings/{{showingId}}/bookings
+Authorization: Bearer {{user2Token}}
+Content-Type: application/json
+
+{
+  "seats": [
+    { "row": 2, "seat": 1 }
+  ]
+}
+
+###
+@bookingUser2Id = {{createBookingUser2.response.body.id}}
+
+### Помилка 409: спроба забронювати вже зайняте місце
+POST {{baseUrl}}/showings/{{showingId}}/bookings
+Authorization: Bearer {{user2Token}}
+Content-Type: application/json
+
+{
+  "seats": [
+    { "row": 1, "seat": 3 },
+    { "row": 1, "seat": 2 }
+  ]
+}
+
+### Помилка 400: місце поза межами залу
+POST {{baseUrl}}/showings/{{showingId}}/bookings
+Authorization: Bearer {{user1TokenNew}}
+Content-Type: application/json
+
+{
+  "seats": [
+    { "row": 99, "seat": 99 }
+  ]
+}
+
+### Отримати власні бронювання user1 (200)
+GET {{baseUrl}}/bookings/my
+Authorization: Bearer {{user1TokenNew}}
+
+### Помилка 401: /bookings/my без токена
+GET {{baseUrl}}/bookings/my
+
+### Помилка 403: усі бронювання сервісу недоступні звичайному користувачу
+GET {{baseUrl}}/bookings
+Authorization: Bearer {{user1TokenNew}}
+
+### Отримати всі бронювання сервісу як адмін (200)
+GET {{baseUrl}}/bookings
+Authorization: Bearer {{adminToken}}
+
+### Помилка 403: бронювання сеансу недоступні звичайному користувачу
+GET {{baseUrl}}/showings/{{showingId}}/bookings
+Authorization: Bearer {{user1TokenNew}}
+
+### Отримати бронювання сеансу як адмін (200)
+GET {{baseUrl}}/showings/{{showingId}}/bookings
+Authorization: Bearer {{adminToken}}
+
+### Помилка 403: user2 намагається скасувати чуже бронювання (user1)
+DELETE {{baseUrl}}/bookings/{{bookingUser1Id}}
+Authorization: Bearer {{user2Token}}
+
+### Скасувати власне бронювання (user1) (204)
+DELETE {{baseUrl}}/bookings/{{bookingUser1Id}}
+Authorization: Bearer {{user1TokenNew}}
+
+### Адмін скасовує чуже бронювання (user2) (204)
+DELETE {{baseUrl}}/bookings/{{bookingUser2Id}}
+Authorization: Bearer {{adminToken}}
+
+### Помилка 404: видалення неіснуючого бронювання
+DELETE {{baseUrl}}/bookings/{{nonExistentId}}
+Authorization: Bearer {{adminToken}}
+
+### ==========================================
+### 6. LOGOUT
+### ==========================================
+
+### Помилка 401: logout без access-токена
+POST {{baseUrl}}/auth/logout
+Content-Type: application/json
+
+{
+  "refreshToken": "{{user1RefreshNew}}"
+}
+
+### Помилка 404: user1 намагається відкликати чужий refresh-токен (user2)
+POST {{baseUrl}}/auth/logout
+Authorization: Bearer {{user1TokenNew}}
+Content-Type: application/json
+
+{
+  "refreshToken": "{{user2Refresh}}"
+}
+
+### Успішний logout user1 (204)
+POST {{baseUrl}}/auth/logout
+Authorization: Bearer {{user1TokenNew}}
+Content-Type: application/json
+
+{
+  "refreshToken": "{{user1RefreshNew}}"
+}
+
+### Помилка 401: відкликаний refresh-токен більше не працює
+POST {{baseUrl}}/auth/refresh
+Content-Type: application/json
+
+{
+  "refreshToken": "{{user1RefreshNew}}"
+}
